@@ -11,13 +11,20 @@ const Projects = ({ user }) => {
   
   const [projectForm, setProjectForm] = useState({ name: '', description: '' });
   const [taskForm, setTaskForm] = useState({ title: '', description: '', status: 'To Do', assigneeId: '', dueDate: '' });
+  const [userSearch, setUserSearch] = useState('');
 
   useEffect(() => {
     fetchProjects();
-    if (user.role === 'Admin') {
-      fetchUsers();
-    }
   }, [user]);
+
+  useEffect(() => {
+    if (user.role === 'Admin') {
+      const delayDebounceFn = setTimeout(() => {
+        fetchUsers(userSearch);
+      }, 300);
+      return () => clearTimeout(delayDebounceFn);
+    }
+  }, [user, userSearch]);
 
   const fetchProjects = async () => {
     try {
@@ -30,9 +37,9 @@ const Projects = ({ user }) => {
     }
   };
 
-  const fetchUsers = async () => {
+  const fetchUsers = async (search = '') => {
     try {
-      const res = await axios.get('http://localhost:3001/api/users', {
+      const res = await axios.get(`http://localhost:3001/api/users?search=${search}`, {
         headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
       });
       setUsers(res.data);
@@ -193,6 +200,14 @@ const Projects = ({ user }) => {
               </div>
               <div className="input-group">
                 <label className="input-label">Assignee</label>
+                <input 
+                  type="text" 
+                  className="input-field" 
+                  placeholder="Search user by name..."
+                  value={userSearch}
+                  onChange={(e) => setUserSearch(e.target.value)}
+                  style={{ marginBottom: '0.5rem' }}
+                />
                 <select 
                   className="input-field"
                   value={taskForm.assigneeId}

@@ -15,6 +15,10 @@ const JWT_SECRET = process.env.JWT_SECRET || 'secret';
 app.use(cors());
 app.use(express.json());
 
+app.get('/', (req, res) => {
+  res.send('Team Task Manager API is running! 🚀');
+});
+
 // --- Authentication Middleware ---
 const authenticate = (req, res, next) => {
   const token = req.header('Authorization')?.split(' ')[1];
@@ -63,8 +67,12 @@ app.post('/api/auth/login', async (req, res) => {
 
 // 2. Projects
 app.get('/api/projects', authenticate, async (req, res) => {
+  const isMember = req.user.role === 'Member';
   const projects = await prisma.project.findMany({
-    include: { owner: true, tasks: true },
+    include: { 
+      owner: true, 
+      tasks: isMember ? { where: { assigneeId: req.user.id } } : true 
+    },
   });
   res.json(projects);
 });
@@ -80,7 +88,11 @@ app.post('/api/projects', authenticate, requireAdmin, async (req, res) => {
 // 3. Tasks
 app.get('/api/tasks', authenticate, async (req, res) => {
   const { projectId } = req.query;
-  const where = projectId ? { projectId: parseInt(projectId) } : {};
+  const where = {};
+  
+  if (projectId) where.projectId = parseInt(projectId);
+  if (req.user.role === 'Member') where.assigneeId = req.user.id; // Members only see their tasks
+
   const tasks = await prisma.task.findMany({
     where,
     include: { assignee: true, project: true },
@@ -109,18 +121,28 @@ app.put('/api/tasks/:id', authenticate, async (req, res) => {
 
 // 4. Users (for assignment)
 app.get('/api/users', authenticate, async (req, res) => {
-  const users = await prisma.user.findMany({ select: { id: true, name: true, role: true } });
+  const { search } = req.query;
+  const where = search ? { name: { contains: search } } : {};
+  const users = await prisma.user.findMany({ 
+    where,
+    take: 50,
+    select: { id: true, name: true, role: true } 
+  });
   res.json(users);
 });
 
 // 5. Dashboard Stats
 app.get('/api/dashboard', authenticate, async (req, res) => {
   try {
+    const isMember = req.user.role === 'Member';
+    const taskWhere = isMember ? { assigneeId: req.user.id } : {};
+
     const totalProjects = await prisma.project.count();
-    const totalTasks = await prisma.task.count();
-    const completedTasks = await prisma.task.count({ where: { status: 'Done' } });
+    const totalTasks = await prisma.task.count({ where: taskWhere });
+    const completedTasks = await prisma.task.count({ where: { ...taskWhere, status: 'Done' } });
     const overdueTasks = await prisma.task.count({
       where: {
+        ...taskWhere,
         dueDate: { lt: new Date() },
         status: { not: 'Done' }
       }
